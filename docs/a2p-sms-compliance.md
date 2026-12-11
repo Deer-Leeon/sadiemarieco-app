@@ -53,7 +53,7 @@ Public Cal bookings must only trigger Twilio SMS when `sms-consent` is **explici
 - If unchecked / missing on a website booking → **no** confirmation SMS, **no** consent-request SMS, and **no** QStash remind / post-visit SMS jobs.
 - Consent **email** may still send when a real email is on file and the client has not signed intake yet (email is not A2P SMS).
 - Admin manual bookings may pass `smsOptIn: true` (staff-initiated outreach).
-- Opted-in clients get one post-visit text ~30 minutes after a completed visit: thank-you + book-next always; a Google review ask is included only when **Ask after next visit** is on in their CRM profile (the box turns off after that combined send). New clients default on; existing clients default off. The booking `sms-consent` checkbox stays optional.
+- Opted-in clients get two post-visit texts ~30 minutes after a completed visit: a Google review ask first, then the thank-you and book-next text about 15 seconds later. Review asks repeat after later visits while **Ask after every visit** is on. They stop when the client replies REVIEWED to the studio number, or when staff save a star rating. The booking `sms-consent` checkbox stays optional.
 
 **Code:** `lib/legacy-handlers/webhook.js`, `lib/booking-notifications.js`  
 **Consent SMS template:** `consent_request` in Admin → SMS Messages (`lib/sms-templates.js`)
@@ -188,17 +188,19 @@ Sadie Marie: Your [service] on [date] at [time] was canceled or rescheduled. A l
 
 **#9 – Post-visit follow-up** (~30 min after a confirmed visit ends; opted-in):
 
-Thank-you only when **Ask after next visit** is off:
+Review ask first, while **Ask after every visit** is on. A reply of REVIEWED to the studio number stops later review asks. STOP and HELP stay with Twilio and do not count as REVIEWED.
+
+```text
+Sadie Marie: Hi [firstName]! If you have a moment, a Google review would mean the world: [reviewUrl]. Reply REVIEWED after you've left one and I won't ask again. Msg & data rates may apply. Reply STOP to opt out, HELP for help.
+```
+
+About 15 seconds later, the book-next text. This one still goes after they reply REVIEWED:
 
 ```text
 Sadie Marie: Hi [firstName]! Thank you for visiting Sadie Marie, I loved having you in! Book your next visit anytime: [siteUrl]. Msg & data rates may apply. Reply STOP to opt out, HELP for help.
 ```
 
-Same send, with a Google review ask, when the profile box is on:
-
-```text
-Sadie Marie: Hi [firstName]! Thank you for visiting Sadie Marie, I loved having you in! Book your next visit anytime: [siteUrl]. If you have a moment, a Google review would mean the world: [reviewUrl]. Msg & data rates may apply. Reply STOP to opt out, HELP for help.
-```
+**Inbound webhook:** On the live Messaging Service (Integration → Incoming Messages) and on the sending phone number, set “A message comes in” to POST `https://www.sadiemarie.co/api/twilio/inbound`. Point it at production, not staging. Deploy the route before saving the webhook.
 
 **Code:** `lib/sms-appointment-copy.js`, `lib/booking-notifications.js`, `lib/legacy-handlers/remind.js`, `lib/legacy-handlers/webhook.js`, admin status/reschedule routes  
 **Send timing:** confirmation + QStash schedules run after checkout confirm (not on Cal `BOOKING_CREATED`). Lifecycle SMS only when `appointments.sms_opt_in === true`.

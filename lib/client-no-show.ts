@@ -39,7 +39,9 @@ export async function recordClientNoShow(opts: {
       SET
         no_show_count = no_show_count + 1,
         no_show_admin_count = no_show_admin_count + 1,
-        no_show_flag = TRUE
+        no_show_flag = TRUE,
+        no_show_showup_streak = 0,
+        no_show_showup_last_date = NULL
       WHERE id = ${clientId}::uuid
     `;
   } else {
@@ -47,7 +49,9 @@ export async function recordClientNoShow(opts: {
       UPDATE clients
       SET
         no_show_count = no_show_count + 1,
-        no_show_admin_count = no_show_admin_count + 1
+        no_show_admin_count = no_show_admin_count + 1,
+        no_show_showup_streak = 0,
+        no_show_showup_last_date = NULL
       WHERE id = ${clientId}::uuid
     `;
   }
@@ -78,7 +82,9 @@ export async function recordClientAutoNoShow(opts: {
       UPDATE clients
       SET
         no_show_count = no_show_count + 1,
-        no_show_auto_reschedule_count = no_show_auto_reschedule_count + 1
+        no_show_auto_reschedule_count = no_show_auto_reschedule_count + 1,
+        no_show_showup_streak = 0,
+        no_show_showup_last_date = NULL
       WHERE id = ${clientId}::uuid
     `;
   } else {
@@ -86,7 +92,9 @@ export async function recordClientAutoNoShow(opts: {
       UPDATE clients
       SET
         no_show_count = no_show_count + 1,
-        no_show_auto_cancel_count = no_show_auto_cancel_count + 1
+        no_show_auto_cancel_count = no_show_auto_cancel_count + 1,
+        no_show_showup_streak = 0,
+        no_show_showup_last_date = NULL
       WHERE id = ${clientId}::uuid
     `;
   }
@@ -136,10 +144,138 @@ export async function recordClientLateChange(opts: {
 export async function clearClientNoShowFlag(clientId: string): Promise<boolean> {
   const { rowCount } = await sql`
     UPDATE clients
-    SET no_show_flag = FALSE
+    SET
+      no_show_flag = FALSE,
+      no_show_showup_streak = 0,
+      no_show_showup_last_date = NULL
     WHERE id = ${clientId}::uuid
   `;
   return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Count one show-up day toward lifting the no-show flag.
+ * Same Denver date does not count twice. Does nothing unless the flag is on.
+ */
+function asNoShowFlag(value: unknown): boolean {
+  return value === true || value === 't' || value === 'true' || value === 1;
+}
+
+export async function recordShowUpForAppointment(
+  appointmentId: string
+): Promise<{ counted: boolean; clientNoShowFlag: boolean | null }> {
+  const { rows } = await sql<{ client_id: string | null; booking_time: Date | null }>`
+    SELECT client_id::text AS client_id, booking_time
+    FROM appointments
+    WHERE id = ${appointmentId}::uuid
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row?.client_id || !row.booking_time) {
+    return { counted: false, clientNoShowFlag: null };
+  }
+  const bookingIso =
+    row.booking_time instanceof Date
+      ? row.booking_time.toISOString()
+      : String(row.booking_time);
+
+  const updated = await sql<{ no_show_flag: boolean }>`
+    UPDATE clients
+    SET
+      no_show_showup_streak = CASE
+        WHEN no_show_showup_streak + 1 >= 2 THEN 0
+        ELSE no_show_showup_streak + 1
+      END,
+      no_show_showup_last_date = CASE
+        WHEN no_show_showup_streak + 1 >= 2 THEN NULL
+        ELSE (${bookingIso}::timestamptz AT TIME ZONE 'America/Denver')::date
+      END,
+      no_show_flag = CASE
+        WHEN no_show_showup_streak + 1 >= 2 THEN FALSE
+        ELSE no_show_flag
+      END
+    WHERE id = ${row.client_id}::uuid
+      AND no_show_flag IS TRUE
+      AND no_show_showup_last_date IS DISTINCT FROM
+        (${bookingIso}::timestamptz AT TIME ZONE 'America/Denver')::date
+    RETURNING no_show_flag
+  `;
+  if (updated.rows[0]) {
+    return {
+      counted: true,
+      clientNoShowFlag: asNoShowFlag(updated.rows[0].no_show_flag),
+    };
+  }
+
+  const current = await sql<{ no_show_flag: boolean }>`
+    SELECT no_show_flag
+    FROM clients
+    WHERE id = ${row.client_id}::uuid
+  `;
+  return {
+    counted: false,
+    clientNoShowFlag: current.rows[0]
+      ? asNoShowFlag(current.rows[0].no_show_flag)
+      : null,
+  };
+}
+
+/**
+ * Online pay-now counts only after the visit ends still confirmed.
+ */
+export async function creditOnlineShowUpIfVisitFinished(
+  bookingUid: string,
+  expectedBookingTime?: string | null
+): Promise<{ ok: true; skipped?: string; counted?: boolean }> {
+  const { rows } = await sql<{
+    id: string;
+    status: string | null;
+    booking_time: Date | null;
+    end_time: Date | null;
+  }>`
+    SELECT
+      a.id::text AS id,
+      a.status,
+      a.booking_time,
+      a.end_time
+    FROM appointments a
+    WHERE a.cal_event_id = ${bookingUid}
+    LIMIT 1
+  `;
+  const appointment = rows[0];
+  if (!appointment) return { ok: true, skipped: 'not_found' };
+  if (
+    expectedBookingTime &&
+    appointment.booking_time &&
+    Math.abs(
+      new Date(expectedBookingTime).getTime() -
+        new Date(appointment.booking_time).getTime()
+    ) > 2 * 60 * 1000
+  ) {
+    return { ok: true, skipped: 'booking_time_changed' };
+  }
+  if (String(appointment.status || '').toLowerCase() !== 'confirmed') {
+    return { ok: true, skipped: 'not_confirmed' };
+  }
+  const endMs = appointment.end_time ? new Date(appointment.end_time).getTime() : NaN;
+  if (Number.isFinite(endMs) && Date.now() + 5000 < endMs) {
+    return { ok: true, skipped: 'visit_not_ended' };
+  }
+
+  const { rows: paid } = await sql`
+    SELECT 1
+    FROM appointment_payments
+    WHERE appointment_id = ${appointment.id}::uuid
+      AND status = 'succeeded'
+      AND payment_kind = 'service_payment'
+      AND stripe_reader_id IS NULL
+      AND note = 'Paid online at booking'
+    LIMIT 1
+  `;
+  if (!paid[0]) return { ok: true, skipped: 'not_paid_online' };
+
+  const result = await recordShowUpForAppointment(appointment.id);
+  return { ok: true, counted: result.counted };
 }
 
 /**

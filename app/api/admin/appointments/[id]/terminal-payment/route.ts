@@ -308,6 +308,9 @@ export async function POST(
             status: processed.reader.status,
             action_status: processed.reader.action?.status ?? null,
           },
+          ...(typeof processed.clientNoShowFlag === 'boolean'
+            ? { client_no_show_flag: processed.clientNoShowFlag }
+            : {}),
         });
       } catch (err) {
         const detail = terminalErrorDetails(err);
@@ -331,6 +334,9 @@ export async function POST(
                     action_status: reconciled.reader.action?.status ?? null,
                   }
                 : null,
+              ...(typeof reconciled.clientNoShowFlag === 'boolean'
+                ? { client_no_show_flag: reconciled.clientNoShowFlag }
+                : {}),
             });
           }
         } catch {
@@ -475,6 +481,9 @@ export async function POST(
           status: processed.reader.status,
           action_status: processed.reader.action?.status ?? null,
         },
+        ...(typeof processed.clientNoShowFlag === 'boolean'
+          ? { client_no_show_flag: processed.clientNoShowFlag }
+          : {}),
       });
     } catch (err) {
       const detail = terminalErrorDetails(err);
@@ -498,6 +507,9 @@ export async function POST(
                   action_status: reconciled.reader.action?.status ?? null,
                 }
               : null,
+            ...(typeof reconciled.clientNoShowFlag === 'boolean'
+              ? { client_no_show_flag: reconciled.clientNoShowFlag }
+              : {}),
           });
         }
       } catch {
@@ -595,6 +607,9 @@ export async function GET(
         status: reader.status,
         action_status: reader.action?.status ?? null,
       },
+      ...(typeof reconciled.clientNoShowFlag === 'boolean'
+        ? { client_no_show_flag: reconciled.clientNoShowFlag }
+        : {}),
     });
   } catch (err) {
     const detail = terminalErrorDetails(err);

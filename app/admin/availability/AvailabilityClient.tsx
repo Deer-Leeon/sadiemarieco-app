@@ -97,6 +97,8 @@ const DAY_LABELS: Record<DayIndex, string> = {
 /** UI default times used for newly enabled days and fresh overrides. */
 const DEFAULT_START: HHMM = '09:00';
 const DEFAULT_END: HHMM = '17:00';
+const OVERRIDE_DEFAULT_START: HHMM = '10:00';
+const OVERRIDE_DEFAULT_END: HHMM = '20:00';
 
 // ─── Initial-state hydration from Cal's snapshot ──────────────────────────
 
@@ -145,8 +147,8 @@ function buildInitialOverrides(overrides: ScheduleOverride[]): OverrideRow[] {
       // Preserve the actual times even if currently flagged unavailable
       // — toggling to "Custom hours" should restore something sensible
       // rather than reset to defaults.
-      startTime: isUnavailableOverride(o) ? DEFAULT_START : o.startTime,
-      endTime: isUnavailableOverride(o) ? DEFAULT_END : o.endTime,
+      startTime: isUnavailableOverride(o) ? OVERRIDE_DEFAULT_START : o.startTime,
+      endTime: isUnavailableOverride(o) ? OVERRIDE_DEFAULT_END : o.endTime,
     }))
   );
 }
@@ -862,8 +864,8 @@ function AddOverrideDialog({
 }) {
   const [date, setDate] = useState(todayYmd);
   const [unavailable, setUnavailable] = useState(true);
-  const [startTime, setStartTime] = useState<HHMM>(DEFAULT_START);
-  const [endTime, setEndTime] = useState<HHMM>(DEFAULT_END);
+  const [startTime, setStartTime] = useState<HHMM>(OVERRIDE_DEFAULT_START);
+  const [endTime, setEndTime] = useState<HHMM>(OVERRIDE_DEFAULT_END);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {

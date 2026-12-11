@@ -8,8 +8,9 @@ import { endIsoFromDuration } from '@/lib/chair-duration';
 import { ensureChairDurationSchema } from '@/lib/visit-duration';
 
 /**
- * After the primary Cal hold exists: one chair block for every selected service,
- * with the combined price on the parent and one attached row per extra.
+ * After the primary Cal hold exists: one chair block for every selected service.
+ * The parent keeps only its own price. Each extra keeps its own price.
+ * Online checkout charges the sum of those rows.
  */
 export async function applyPublicBookingExtras(args: {
   calUid: string;
@@ -58,11 +59,17 @@ export async function applyPublicBookingExtras(args: {
   const endIso = endIsoFromDuration(startIso, args.durationMins);
   if (!endIso) throw new Error('could not compute the combined end time');
 
+  const extrasCents = args.extras.reduce(
+    (sum, extra) => sum + (Number.isFinite(extra.priceCents) ? extra.priceCents : 0),
+    0
+  );
+  const parentOwnCents = Math.max(0, args.priceCents - extrasCents);
+
   await sql`
     UPDATE appointments
     SET chair_duration_mins = ${args.durationMins},
         end_time = ${endIso},
-        quoted_service_price_cents = ${args.priceCents}
+        quoted_service_price_cents = ${parentOwnCents}
     WHERE id::text = ${parent.id}
   `;
 
@@ -104,6 +111,26 @@ export async function applyPublicBookingExtras(args: {
       )
     `;
   }
+}
+
+export async function visitQuotedCentsByCalUid(
+  calUid: string
+): Promise<number | null> {
+  const uid = calUid.trim();
+  if (!uid) return null;
+  const { rows } = await sql<{ cents: number | string | null }>`
+    SELECT COALESCE(SUM(child.quoted_service_price_cents), 0) AS cents
+    FROM appointments parent
+    JOIN appointments child
+      ON child.id = parent.id
+      OR child.attached_to_appointment_id = parent.id
+    WHERE parent.cal_event_id = ${uid}
+      AND parent.attached_to_appointment_id IS NULL
+    GROUP BY parent.id
+  `;
+  if (rows.length === 0) return null;
+  const cents = Number(rows[0]?.cents);
+  return Number.isFinite(cents) ? Math.round(cents) : null;
 }
 
 /**

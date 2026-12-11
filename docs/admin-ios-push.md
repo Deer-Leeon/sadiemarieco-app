@@ -51,7 +51,7 @@ If the phone is only briefly offline, Apple now **stores** the alert for up to *
 
 The Simulator never receives real APNs. First proof is a **device / TestFlight** build with Release `aps-environment=production`.
 
-Confirmed-booking, reschedule, and cancel pushes include `content-available` so a backgrounded admin app can refetch the calendar immediately and refresh its session/token. With the app open on Bookings, the calendar also reloads when the banner arrives, when you return from another app, and about every 10 seconds while that tab is selected. Pending checkout holds still do not appear on the 3-day / week grids.
+Each alert uses its own thread, so iOS does not stack older banners underneath the one on screen. Swiping one away clears any others still waiting, instead of revealing them. With the app open on Bookings, the calendar reloads when the banner arrives, when you return from another app, and about every 10 seconds while that tab is selected. Pending checkout holds still do not appear on the 3-day / week grids.
 
 Booking alerts are sent with `interruption-level: time-sensitive` and the app carries the **Time Sensitive Notifications** entitlement (`SadieMarie.entitlements` / `SadieMarieRelease.entitlements`), so they break through Focus modes and scheduled summaries unless the admin explicitly turns Time Sensitive off for the app in iOS Settings. Xcode's automatic signing adds the capability to both App IDs on the next build; if signing complains, open **Signing & Capabilities** and add *Time Sensitive Notifications* once.
 

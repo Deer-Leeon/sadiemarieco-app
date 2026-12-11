@@ -62,7 +62,7 @@ import {
   tipCentsFromPaymentIntent,
 } from '@/lib/booking-tip';
 import { notifyBookingConfirmed } from '@/lib/booking-notifications';
-import { confirmAttachedExtras } from '@/lib/book-visit-extras';
+import { confirmAttachedExtras, visitQuotedCentsByCalUid } from '@/lib/book-visit-extras';
 import { isWalletCard, stripeCardCheckRejection } from '@/lib/stripe-card-checks';
 import { acceptOnCal } from '@/lib/cal-accept';
 import { CAL_BOOKINGS_API_VERSION } from '@/lib/cal-proxy';
@@ -461,7 +461,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // empty, so that field alone must not look like "no tip". A larger
       // amount with no tip record is refunded so extra money is never
       // stored as the service price.
-      const quotedRaw = Number(existingStripe?.quoted_service_price_cents ?? 0);
+      const quotedFromVisit = await visitQuotedCentsByCalUid(calBookingUid);
+      const quotedRaw =
+        quotedFromVisit ??
+        Number(existingStripe?.quoted_service_price_cents ?? 0);
       const quotedCents = Number.isFinite(quotedRaw) ? Math.round(quotedRaw) : 0;
       const reportedTipCents = tipCentsFromPaymentIntent(paymentIntent);
       if (

@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The site is opened at http://127.0.0.1:3002 while `next dev` treats
+  // localhost as the only allowed origin. Without this, the booking
+  // drawer iframe never receives its scripts, so service clicks do nothing.
+  allowedDevOrigins: ['127.0.0.1', 'localhost'],
+
   // ── Server-only native packages ────────────────────────────────────────
   // `sharp` ships a native libvips binary that Next.js must not attempt to
   // bundle into the server build — it has to be loaded from node_modules at

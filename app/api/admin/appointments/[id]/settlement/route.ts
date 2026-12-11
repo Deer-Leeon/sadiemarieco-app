@@ -6,6 +6,7 @@ import {
   insertManualSettlement,
   insertManualSettlements,
   isSettlementUniqueConflict,
+  parseCashTipCents,
 } from '@/lib/appointment-settlement';
 import {
   parseAdditionalAppointmentIds,
@@ -49,12 +50,14 @@ export async function POST(
     method?: unknown;
     note?: unknown;
     additional_appointment_ids?: unknown;
+    tip_amount_cents?: unknown;
   } = {};
   try {
     body = (await req.json()) as {
       method?: unknown;
       note?: unknown;
       additional_appointment_ids?: unknown;
+      tip_amount_cents?: unknown;
     };
   } catch {
     body = {};
@@ -73,6 +76,15 @@ export async function POST(
 
   const noteRaw = typeof body.note === 'string' ? body.note.trim() : '';
   const note = noteRaw.length > 0 ? noteRaw.slice(0, 500) : null;
+  const parsedTip =
+    method === 'cash' ? parseCashTipCents(body.tip_amount_cents) : { ok: true as const, cents: 0 };
+  if (!parsedTip.ok) {
+    return NextResponse.json(
+      { error: 'invalid_tip', message: parsedTip.message },
+      { status: 400 }
+    );
+  }
+  const tipAmountCents = parsedTip.cents;
   const settledByEmail = access.emails[0] || 'admin';
   const parsedExtras = parseAdditionalAppointmentIds(
     body.additional_appointment_ids,
@@ -185,35 +197,42 @@ export async function POST(
       })),
     ];
 
-    const payments =
+    const settled =
       items.length === 1
-        ? [
-            await insertManualSettlement({
-              appointmentId: items[0].appointmentId,
-              calBookingUid: items[0].calBookingUid,
-              kind: method,
-              baseAmountCents: items[0].baseAmountCents,
-              note,
-              settledByEmail,
-              paymentGroupId: groupId,
-            }),
-          ]
+        ? await insertManualSettlement({
+            appointmentId: items[0].appointmentId,
+            calBookingUid: items[0].calBookingUid,
+            kind: method,
+            baseAmountCents: items[0].baseAmountCents,
+            note,
+            settledByEmail,
+            paymentGroupId: groupId,
+            tipAmountCents,
+          }).then((result) => ({
+            payments: [result.payment],
+            clientNoShowFlag: result.clientNoShowFlag,
+          }))
         : await insertManualSettlements({
             kind: method,
             note,
             settledByEmail,
             paymentGroupId: groupId,
+            tipAmountCents,
+            tipAppointmentId: appointment.id,
             items,
           });
 
     const primaryPayment =
-      payments.find((row) => row.appointment_id === appointment.id) ??
-      payments[0] ??
+      settled.payments.find((row) => row.appointment_id === appointment.id) ??
+      settled.payments[0] ??
       null;
 
     return NextResponse.json({
       payment: primaryPayment,
-      payments,
+      payments: settled.payments,
+      ...(method === 'cash' && settled.clientNoShowFlag != null
+        ? { client_no_show_flag: settled.clientNoShowFlag }
+        : {}),
     });
   } catch (err) {
     if (isSettlementUniqueConflict(err)) {

@@ -385,7 +385,9 @@ function ProfileBody({
     );
   }
   if (view === 'appointments') {
-    return <AppointmentsView client={client} />;
+    return (
+      <AppointmentsView client={client} onClientUpdated={onClientPatched} />
+    );
   }
   if (view === 'pictures') {
     return <PicturesView client={client} />;
@@ -426,6 +428,31 @@ function OverviewView({
       />
     </div>
   );
+}
+
+function appointmentWithFlag(appointment: Appointment, flag: boolean): Appointment {
+  return {
+    ...appointment,
+    client_no_show_flag: flag,
+    extras: appointment.extras?.map((extra) =>
+      appointmentWithFlag(extra, flag)
+    ),
+  };
+}
+
+function noteClientFlagUpdate(
+  client: Client,
+  update: Pick<Client, 'phone' | 'email' | 'no_show_flag'>,
+  onClientUpdated: (c: Client) => void,
+  patchLists: () => void
+) {
+  const full = update as Client;
+  const next =
+    typeof full.id === 'string' && full.id.length > 0
+      ? full
+      : { ...client, no_show_flag: update.no_show_flag };
+  if (update.no_show_flag === false) patchLists();
+  onClientUpdated(next);
 }
 
 /** Stats + notes + inline history + quick links (single-scroll dossier). */
@@ -757,8 +784,9 @@ function DossierSection({
                 No-show flag active
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-amber-900/80">
-                Set when a no-show was marked without charging. Clear it when
-                you&apos;ve reviewed — the lifetime no-show count stays.
+                Set when a no-show was marked without charging. It also lifts after
+                2 show-ups in a row. Clear it when you&apos;ve reviewed — the
+                lifetime no-show count stays.
               </p>
               {dismissError && (
                 <p className="mt-1.5 text-xs text-rose-700" role="alert">
@@ -889,6 +917,17 @@ function DossierSection({
           onMutated={() => {
             mutatedRef.current = true;
           }}
+          onClientUpdated={(update) =>
+            noteClientFlagUpdate(client, update, onClientUpdated, () => {
+              setCrmStats((prev) => ({ ...prev, no_show_flag: false }));
+              setAppts((prev) =>
+                prev ? prev.map((a) => appointmentWithFlag(a, false)) : prev
+              );
+              setOpenAppointment((prev) =>
+                prev ? appointmentWithFlag(prev, false) : prev
+              );
+            })
+          }
           onPaymentUpdated={(
             payment: TerminalPaymentSummary | null,
             appointmentIds?: string[],
@@ -1034,7 +1073,7 @@ function GoogleReviewSmsBar({
             </div>
             <div className="mt-3">
               <GoogleReviewStatusRow
-                label="Ask after next visit"
+                label="Ask after every visit"
                 on={draftPending}
               />
             </div>
@@ -1113,8 +1152,8 @@ function GoogleReviewSmsBar({
                 Changes save as soon as you tap.
               </p>
               <GoogleReviewSwitchRow
-                title="Ask for a Google review after their next visit"
-                helper="Turns off automatically after the text is sent."
+                title="Ask for a Google review after every visit"
+                helper="Stays on until they reply REVIEWED, or you save a star rating. Turning it back on clears a REVIEWED reply."
                 on={draftPending}
                 onToggle={(next) => {
                   setDraftPending(next);
@@ -2217,7 +2256,13 @@ function ActionBox({
 
 // ─── APPOINTMENTS ───────────────────────────────────────────────────────────
 
-function AppointmentsView({ client }: { client: Client }) {
+function AppointmentsView({
+  client,
+  onClientUpdated,
+}: {
+  client: Client;
+  onClientUpdated?: (client: Client) => void;
+}) {
   const [appts, setAppts] = useState<Appointment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2367,6 +2412,17 @@ function AppointmentsView({ client }: { client: Client }) {
           onClose={handleCloseStacked}
           onMutated={() => {
             mutatedRef.current = true;
+          }}
+          onClientUpdated={(update) => {
+            if (!onClientUpdated) return;
+            noteClientFlagUpdate(client, update, onClientUpdated, () => {
+              setAppts((prev) =>
+                prev ? prev.map((a) => appointmentWithFlag(a, false)) : prev
+              );
+              setOpenAppointment((prev) =>
+                prev ? appointmentWithFlag(prev, false) : prev
+              );
+            });
           }}
           onPaymentUpdated={(
             payment: TerminalPaymentSummary | null,

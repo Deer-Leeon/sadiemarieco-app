@@ -113,7 +113,12 @@ export async function POST(
       });
     }
     const synced = await syncTerminalPaymentFromStripe(intent);
-    return NextResponse.json({ payment: synced ?? payment });
+    return NextResponse.json({
+      payment: synced.payment ?? payment,
+      ...(typeof synced.clientNoShowFlag === 'boolean'
+        ? { client_no_show_flag: synced.clientNoShowFlag }
+        : {}),
+    });
   } catch (err) {
     const detail = terminalErrorDetails(err);
     console.error('[terminal-payment] cancel failed', detail);

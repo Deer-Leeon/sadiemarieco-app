@@ -63,6 +63,7 @@ const isClerkExcludedApi = createRouteMatcher([
   '/api/feedback(.*)',
   '/api/qstash(.*)',
   '/api/reviews(.*)',
+  '/api/twilio(.*)',
 ]);
 
 /**
@@ -79,6 +80,7 @@ const isBotFilterExempt = createRouteMatcher([
   '/api/remind(.*)',
   '/api/remind-email(.*)',
   '/api/feedback(.*)',
+  '/api/twilio(.*)',
   '/api/admin(.*)',
   '/api/upload',
   '/admin(.*)',

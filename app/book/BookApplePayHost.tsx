@@ -78,6 +78,7 @@ export type BookCreatePayload = {
   phone: string;
   email?: string;
   smsOptIn: boolean;
+  termsAccepted: boolean;
   source: 'phone_booker' | 'phone_booker_apple_pay';
 };
 

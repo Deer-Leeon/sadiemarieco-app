@@ -524,6 +524,7 @@ export default function BookClient({
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [smsOptIn, setSmsOptIn] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [email, setEmail] = useState('');
   const [showReachPanel, setShowReachPanel] = useState(false);
   const [showEmailInReach, setShowEmailInReach] = useState(false);
@@ -1488,6 +1489,12 @@ export default function BookClient({
       setContactError(clientPhoneValidationMessage());
       return;
     }
+    if (!termsAccepted) {
+      setContactError(
+        'Please agree to the Terms & Conditions and Privacy Policy to continue.'
+      );
+      return;
+    }
     if (smsOptIn || email.trim()) {
       setShowReachPanel(false);
       setStep('review');
@@ -1558,6 +1565,7 @@ export default function BookClient({
           phone: phone.trim(),
           email: email.trim() || undefined,
           smsOptIn,
+          termsAccepted,
           source: 'phone_booker',
           attemptId: bookingAttemptId(),
         }),
@@ -1620,6 +1628,7 @@ export default function BookClient({
       phone: phone.trim(),
       email: email.trim() || undefined,
       smsOptIn,
+      termsAccepted,
     }),
     [
       selected?.slug,
@@ -1630,6 +1639,7 @@ export default function BookClient({
       phone,
       email,
       smsOptIn,
+      termsAccepted,
     ]
   );
 
@@ -1915,7 +1925,7 @@ export default function BookClient({
                 required
               />
             </label>
-            <label className={styles.smsLabel}>
+            <label className={styles.choiceBox}>
               <input
                 type="checkbox"
                 checked={smsOptIn}
@@ -1926,6 +1936,40 @@ export default function BookClient({
               />
               <span>{STUDIO_SMS_CONSENT_LABEL}</span>
             </label>
+            <div className={styles.choiceBox}>
+              <input
+                id="booking-terms"
+                type="checkbox"
+                checked={termsAccepted}
+                required
+                aria-required="true"
+                onChange={(e) => {
+                  setTermsAccepted(e.target.checked);
+                  setContactError(null);
+                }}
+              />
+              <label htmlFor="booking-terms">
+                I agree to the{' '}
+                <a
+                  href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Terms &amp; Conditions
+                </a>{' '}
+                and{' '}
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Privacy Policy
+                </a>
+                <abbr className={styles.req} title="required">*</abbr>
+              </label>
+            </div>
             {contactError && <p className={styles.error}>{contactError}</p>}
           </section>
         )}

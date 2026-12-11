@@ -76,6 +76,7 @@ export function computeCrmStatsFromAppointments(
     status: string | null;
     booking_time: string | null;
     service_price: number | null;
+    tip_amount_cents?: number | null;
     stripe_customer_id: string | null;
     created_at?: string | null;
   }>,
@@ -124,12 +125,14 @@ export function computeCrmStatsFromAppointments(
 
     total_bookings += 1;
 
-    if (
-      countsForLifetimeValue(a.status, a.booking_time, now) &&
-      a.service_price != null &&
-      Number.isFinite(a.service_price)
-    ) {
-      lifetime_value += a.service_price;
+    if (countsForLifetimeValue(a.status, a.booking_time, now)) {
+      if (a.service_price != null && Number.isFinite(a.service_price)) {
+        lifetime_value += a.service_price;
+      }
+      const tipCents = Number(a.tip_amount_cents);
+      if (Number.isFinite(tipCents) && tipCents > 0) {
+        lifetime_value += tipCents / 100;
+      }
     }
   }
 
@@ -262,7 +265,7 @@ export async function fetchClientCrmStats(
                   'confirmed',
                   'no-show'
                 )
-              THEN COALESCE(s.price::numeric, 0)
+              THEN COALESCE(s.price::numeric, 0) + COALESCE(pay_tip.tip_dollars, 0)
               ELSE 0
             END
           ),
@@ -316,6 +319,12 @@ export async function fetchClientCrmStats(
         ORDER BY s.updated_at DESC NULLS LAST, s.id DESC
         LIMIT 1
       ) s ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(SUM(p.tip_amount_cents), 0)::numeric / 100.0 AS tip_dollars
+        FROM appointment_payments p
+        WHERE p.appointment_id = a.id
+          AND p.status = 'succeeded'
+      ) pay_tip ON TRUE
       WHERE
         a.client_id = ${clientId}::uuid
         OR (
