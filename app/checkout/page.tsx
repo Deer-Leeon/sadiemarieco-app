@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 
 import { getAppointmentHoldByCalUid } from '@/lib/appointment-hold';
+import { visitQuotedCentsByCalUid } from '@/lib/book-visit-extras';
 import {
   isAbandonedCheckoutHold,
   isConfirmedBookingStatus,
@@ -59,7 +60,8 @@ export default async function CheckoutPage({ searchParams }: CheckoutPageProps) 
       initialBookingTime = hold.booking_time;
       initialEndTime = hold.end_time;
       initialServiceName = hold.service_name;
-      initialQuotedServicePriceCents = hold.quoted_service_price_cents;
+      initialQuotedServicePriceCents =
+        (await visitQuotedCentsByCalUid(uid)) ?? hold.quoted_service_price_cents;
     }
   }
 

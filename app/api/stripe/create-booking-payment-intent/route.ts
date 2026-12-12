@@ -21,6 +21,7 @@ import {
   STRIPE_PAYMENT_INTENT_ID_RE,
 } from '@/lib/appointment-stripe';
 import { getAppointmentHoldByCalUid } from '@/lib/appointment-hold';
+import { visitQuotedCentsByCalUid } from '@/lib/book-visit-extras';
 import { HOLD_EXPIRED_MESSAGE, isAbandonedCheckoutHold } from '@/lib/booking-hold';
 import { isValidEmail } from '@/lib/client-identity';
 import {
@@ -182,7 +183,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const existing = await getAppointmentStripeByCalUid(calBookingUid);
-    const serviceCents = Number(existing?.quoted_service_price_cents ?? 0);
+    const visitCents = await visitQuotedCentsByCalUid(calBookingUid);
+    const serviceCents =
+      visitCents ?? Number(existing?.quoted_service_price_cents ?? 0);
     if (!Number.isSafeInteger(serviceCents) || serviceCents < 50) {
       return NextResponse.json(
         {

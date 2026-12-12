@@ -8,8 +8,9 @@ import { endIsoFromDuration } from '@/lib/chair-duration';
 import { ensureChairDurationSchema } from '@/lib/visit-duration';
 
 /**
- * After the primary Cal hold exists: one chair block for every selected service,
- * with the combined price on the parent and one attached row per extra.
+ * After the primary Cal hold exists: one chair block for every selected service.
+ * The parent keeps only its own price. Each extra keeps its own price.
+ * Online checkout charges the sum of those rows.
  */
 export async function applyPublicBookingExtras(args: {
   calUid: string;
@@ -58,11 +59,17 @@ export async function applyPublicBookingExtras(args: {
   const endIso = endIsoFromDuration(startIso, args.durationMins);
   if (!endIso) throw new Error('could not compute the combined end time');
 
+  const extrasCents = args.extras.reduce(
+    (sum, extra) => sum + (Number.isFinite(extra.priceCents) ? extra.priceCents : 0),
+    0
+  );
+  const parentOwnCents = Math.max(0, args.priceCents - extrasCents);
+
   await sql`
     UPDATE appointments
     SET chair_duration_mins = ${args.durationMins},
         end_time = ${endIso},
-        quoted_service_price_cents = ${args.priceCents}
+        quoted_service_price_cents = ${parentOwnCents}
     WHERE id::text = ${parent.id}
   `;
 
@@ -104,6 +111,82 @@ export async function applyPublicBookingExtras(args: {
       )
     `;
   }
+}
+
+/**
+ * Online checkout charges one amount for the whole visit.
+ * Each service keeps its own price, and those prices are added once.
+ * Older bookings stored the whole visit on the first service and also
+ * stored each extra. When that first price is exactly the catalogue price
+ * plus the extras, it is already the visit total — adding the extras again
+ * would bill them twice. Canceled extras are left out.
+ */
+export function resolveVisitQuotedCents(args: {
+  parentCents: number;
+  extraCents: number;
+  catalogueCents: number | null;
+}): number {
+  const parentCents = Math.round(args.parentCents);
+  const extraCents = Math.max(0, Math.round(args.extraCents));
+  const catalogueCents =
+    args.catalogueCents == null ? null : Math.round(args.catalogueCents);
+  if (
+    extraCents > 0 &&
+    catalogueCents != null &&
+    Number.isFinite(catalogueCents) &&
+    parentCents === catalogueCents + extraCents
+  ) {
+    return parentCents;
+  }
+  return parentCents + extraCents;
+}
+
+export async function visitQuotedCentsByCalUid(
+  calUid: string
+): Promise<number | null> {
+  const uid = calUid.trim();
+  if (!uid) return null;
+  const { rows } = await sql<{
+    parent_cents: number | string | null;
+    extra_cents: number | string | null;
+    catalogue_cents: number | string | null;
+  }>`
+    SELECT
+      parent.quoted_service_price_cents AS parent_cents,
+      COALESCE(SUM(extra.quoted_service_price_cents) FILTER (
+        WHERE LOWER(COALESCE(extra.status, '')) NOT LIKE 'cancel%'
+      ), 0) AS extra_cents,
+      ROUND(svc.price * 100) AS catalogue_cents
+    FROM appointments parent
+    LEFT JOIN appointments extra
+      ON extra.attached_to_appointment_id = parent.id
+    LEFT JOIN LATERAL (
+      SELECT price
+      FROM site_services
+      WHERE cal_event_id = parent.cal_event_type_id
+      ORDER BY id
+      LIMIT 1
+    ) svc ON true
+    WHERE parent.cal_event_id = ${uid}
+      AND parent.attached_to_appointment_id IS NULL
+    GROUP BY parent.id, parent.quoted_service_price_cents, svc.price
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  const parentCents = Number(row.parent_cents);
+  if (!Number.isFinite(parentCents)) return null;
+  const extraCents = Number(row.extra_cents);
+  const catalogueRaw = row.catalogue_cents;
+  const catalogueCents =
+    catalogueRaw == null || catalogueRaw === '' ? null : Number(catalogueRaw);
+  return resolveVisitQuotedCents({
+    parentCents,
+    extraCents: Number.isFinite(extraCents) ? extraCents : 0,
+    catalogueCents:
+      catalogueCents != null && Number.isFinite(catalogueCents)
+        ? catalogueCents
+        : null,
+  });
 }
 
 /**

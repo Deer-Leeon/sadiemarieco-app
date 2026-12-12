@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { getAppointmentHoldByCalUid } from '@/lib/appointment-hold';
+import { visitQuotedCentsByCalUid } from '@/lib/book-visit-extras';
 import {
   CHECKOUT_HOLD_MINUTES,
   holdDeadlineMs,
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
     const status = (row.status || '').toLowerCase();
     const createdAt = row.created_at;
+    const visitCents = await visitQuotedCentsByCalUid(uid);
     const expired = isAbandonedCheckoutHold(status, createdAt);
     const expiresAt =
       createdAt != null
@@ -63,7 +65,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       bookingTime: row.booking_time,
       endTime: row.end_time,
       serviceName: row.service_name,
-      quotedServicePriceCents: row.quoted_service_price_cents,
+      quotedServicePriceCents: visitCents ?? row.quoted_service_price_cents,
     });
   } catch (err) {
     console.error('[api/booking/hold] GET failed:', errorMessage(err));
