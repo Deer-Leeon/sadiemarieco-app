@@ -84,6 +84,16 @@ const impl = require('./admin-booking-push.js') as {
     }>
   >;
   probeApnsCredentials: () => { ok: boolean; message: string };
+  sendBirthdayNote: (args: {
+    message: string;
+    threadId: string;
+    requestHost?: string | null;
+  }) => Promise<{
+    ok: boolean;
+    sent: number;
+    retry?: boolean;
+    skipped?: string;
+  }>;
 };
 
 export const ADMIN_PUSH_MAX_ATTEMPTS = impl.MAX_ATTEMPTS;
@@ -96,3 +106,4 @@ export const sendAdminBookingPushToTokens = impl.sendAdminBookingPushToTokens;
 export const runAdminPushRetry = impl.runAdminPushRetry;
 export const loadAdminPushDevices = impl.loadDevices;
 export const probeApnsCredentials = impl.probeApnsCredentials;
+export const sendBirthdayNote = impl.sendBirthdayNote;
