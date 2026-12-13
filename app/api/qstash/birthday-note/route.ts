@@ -1,7 +1,7 @@
 /**
  * POST /api/qstash/birthday-note
  *
- * One-night notes for McKenna. QStash calls this at four Denver instants.
+ * One-night notes for McKenna. QStash calls this at five Denver instants.
  * The body is only a slot id. The sentences live here. A webhook claim
  * stops a retry from sending the same note twice. Outside the 10 minutes
  * after a slot, this answers 200 and does nothing.
@@ -37,6 +37,10 @@ const SLOTS = {
   '0000': {
     message: 'HAPPY BIRTHDAY MCKENNAAAA!!!',
     atMs: Date.parse('2026-12-13T07:00:00.000Z'),
+  },
+  '0003': {
+    message: 'open me',
+    atMs: Date.parse('2026-12-13T07:03:00.000Z'),
   },
 } as const;
 

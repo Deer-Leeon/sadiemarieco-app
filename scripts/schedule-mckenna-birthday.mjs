@@ -1,5 +1,5 @@
 /**
- * Queue McKenna's four birthday notes on production QStash.
+ * Queue the birthday notes on production QStash.
  * Run only after POST /api/qstash/birthday-note is live on www.
  *
  *   node --env-file=.env.local scripts/schedule-mckenna-birthday.mjs
@@ -20,6 +20,7 @@ const NOTES = [
   { slot: '2358', at: '2026-12-13T06:58:00.000Z', label: '11:58pm Dec 12 Denver' },
   { slot: '2359', at: '2026-12-13T06:59:00.000Z', label: '11:59pm Dec 12 Denver' },
   { slot: '0000', at: '2026-12-13T07:00:00.000Z', label: '12:00am Dec 13 Denver' },
+  { slot: '0003', at: '2026-12-13T07:03:00.000Z', label: '12:03am Dec 13 Denver' },
 ];
 
 if (!QSTASH_TOKEN) {
