@@ -35,7 +35,7 @@ const SLOTS = {
     atMs: Date.parse('2026-12-13T06:59:00.000Z'),
   },
   '0000': {
-    message: 'HAPPY BIRTHDAY MCKENNAAAA!!!',
+    message: 'HAPPY BIRTHDAY MCKENNAAAA!!!\n🥳🥳🎉🎊',
     atMs: Date.parse('2026-12-13T07:00:00.000Z'),
   },
   '0003': {
