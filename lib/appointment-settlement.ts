@@ -392,43 +392,6 @@ export async function updateCashTip(
   return row ? paymentRowToSummary(row) : null;
 }
 
-const CASH_TIP_MAX_CENTS = 1_000_000;
-
-export function parseCashTipCents(
-  value: unknown
-): { ok: true; cents: number } | { ok: false; message: string } {
-  if (value == null || value === '') return { ok: true, cents: 0 };
-  const cents = typeof value === 'number' ? value : Number(value);
-  if (!Number.isSafeInteger(cents) || cents < 0 || cents > CASH_TIP_MAX_CENTS) {
-    return {
-      ok: false,
-      message: 'Enter a tip between $0 and $10,000.',
-    };
-  }
-  return { ok: true, cents };
-}
-
-/** Change the tip on an existing cash payment. Service amount stays put. */
-export async function updateCashTip(
-  appointmentId: string,
-  tipAmountCents: number
-): Promise<TerminalPaymentSummary | null> {
-  const { rows } = await sql.query(
-    `UPDATE appointment_payments
-     SET
-       tip_amount_cents = $2,
-       total_amount_cents = base_amount_cents + $2,
-       updated_at = NOW()
-     WHERE appointment_id = $1
-       AND status = 'succeeded'
-       AND payment_kind = 'cash'
-     RETURNING ${PAYMENT_SELECT}`,
-    [appointmentId, tipAmountCents]
-  );
-  const row = rows[0] as AppointmentPaymentRow | undefined;
-  return row ? paymentRowToSummary(row) : null;
-}
-
 export async function undoManualSettlement(
   appointmentId: string
 ): Promise<TerminalPaymentSummary | null> {
