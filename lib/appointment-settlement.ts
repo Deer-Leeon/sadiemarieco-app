@@ -204,8 +204,10 @@ export async function insertManualSettlement(args: {
   note: string | null;
   settledByEmail: string;
   paymentGroupId?: string | null;
+  tipAmountCents?: number;
 }): Promise<TerminalPaymentSummary> {
-  const tipAmountCents = 0;
+  const tipAmountCents =
+    args.kind === 'cash' ? Math.max(0, args.tipAmountCents ?? 0) : 0;
   const totalAmountCents = args.baseAmountCents + tipAmountCents;
   const { rows } = await sql.query(
     `INSERT INTO appointment_payments (
@@ -246,6 +248,9 @@ export async function insertManualSettlements(args: {
   note: string | null;
   settledByEmail: string;
   paymentGroupId: string | null;
+  /** Applied once, on this appointment's cash row. */
+  tipAmountCents?: number;
+  tipAppointmentId?: string | null;
   items: {
     appointmentId: string;
     calBookingUid: string | null;
@@ -256,6 +261,9 @@ export async function insertManualSettlements(args: {
   const ids = args.items.map((item) => item.appointmentId);
   const uids = args.items.map((item) => item.calBookingUid ?? '');
   const bases = args.items.map((item) => item.baseAmountCents);
+  const tipAmountCents =
+    args.kind === 'cash' ? Math.max(0, args.tipAmountCents ?? 0) : 0;
+  const tipAppointmentId = args.tipAppointmentId ?? '';
   const { rows } = await sql.query(
     `INSERT INTO appointment_payments (
        appointment_id,
@@ -277,8 +285,8 @@ export async function insertManualSettlements(args: {
        $1,
        'usd',
        x.base_amount_cents,
-       0,
-       x.base_amount_cents,
+       CASE WHEN x.appointment_id = $8 THEN $9 ELSE 0 END,
+       x.base_amount_cents + CASE WHEN x.appointment_id = $8 THEN $9 ELSE 0 END,
        'succeeded',
        $2,
        $3,
@@ -298,9 +306,48 @@ export async function insertManualSettlements(args: {
       ids,
       uids,
       bases,
+      tipAppointmentId,
+      tipAmountCents,
     ]
   );
   return (rows as AppointmentPaymentRow[]).map(paymentRowToSummary);
+}
+
+const CASH_TIP_MAX_CENTS = 1_000_000;
+
+export function parseCashTipCents(
+  value: unknown
+): { ok: true; cents: number } | { ok: false; message: string } {
+  if (value == null || value === '') return { ok: true, cents: 0 };
+  const cents = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(cents) || cents < 0 || cents > CASH_TIP_MAX_CENTS) {
+    return {
+      ok: false,
+      message: 'Enter a tip between $0 and $10,000.',
+    };
+  }
+  return { ok: true, cents };
+}
+
+/** Change the tip on an existing cash payment. Service amount stays put. */
+export async function updateCashTip(
+  appointmentId: string,
+  tipAmountCents: number
+): Promise<TerminalPaymentSummary | null> {
+  const { rows } = await sql.query(
+    `UPDATE appointment_payments
+     SET
+       tip_amount_cents = $2,
+       total_amount_cents = base_amount_cents + $2,
+       updated_at = NOW()
+     WHERE appointment_id = $1
+       AND status = 'succeeded'
+       AND payment_kind = 'cash'
+     RETURNING ${PAYMENT_SELECT}`,
+    [appointmentId, tipAmountCents]
+  );
+  const row = rows[0] as AppointmentPaymentRow | undefined;
+  return row ? paymentRowToSummary(row) : null;
 }
 
 export async function undoManualSettlement(
