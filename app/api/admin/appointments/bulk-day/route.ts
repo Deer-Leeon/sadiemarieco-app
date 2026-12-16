@@ -40,6 +40,10 @@ import {
 } from '@/lib/client-identity';
 import { markAdminRescheduleIntent } from '@/lib/admin-reschedule-intent';
 import { parseSendSmsFromBody } from '@/lib/admin-send-sms-flag';
+import {
+  chargeAdminLateReschedule,
+  parseChargeLateFee,
+} from '@/lib/late-reschedule-fee';
 import { ensureChairDurationSchema } from '@/lib/visit-duration';
 
 export const dynamic = 'force-dynamic';
@@ -419,6 +423,7 @@ export async function POST(req: NextRequest) {
     );
   }
   const sendSms = parseSendSmsFromBody(body);
+  const chargeLateFee = parseChargeLateFee(body);
 
   try {
     await ensureChairDurationSchema();
@@ -680,6 +685,14 @@ export async function POST(req: NextRequest) {
         SET cal_event_id = NULL
         WHERE id::text = ${row.id}
       `;
+    }
+
+    if (chargeLateFee) {
+      try {
+        await chargeAdminLateReschedule(planned.map((row) => row.id));
+      } catch (err) {
+        console.warn('[api/admin/appointments/bulk-day] late fee failed', err);
+      }
     }
 
     if (sendSms) {

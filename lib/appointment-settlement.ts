@@ -9,6 +9,8 @@ import {
   type TerminalPaymentSummary,
 } from '@/app/admin/types';
 
+import { recordShowUpForAppointment } from '@/lib/client-no-show';
+
 export interface AppointmentPaymentRow {
   id: string;
   appointment_id: string;
@@ -205,7 +207,10 @@ export async function insertManualSettlement(args: {
   settledByEmail: string;
   paymentGroupId?: string | null;
   tipAmountCents?: number;
-}): Promise<TerminalPaymentSummary> {
+}): Promise<{
+  payment: TerminalPaymentSummary;
+  clientNoShowFlag: boolean | null;
+}> {
   const tipAmountCents =
     args.kind === 'cash' ? Math.max(0, args.tipAmountCents ?? 0) : 0;
   const totalAmountCents = args.baseAmountCents + tipAmountCents;
@@ -240,7 +245,20 @@ export async function insertManualSettlement(args: {
       args.paymentGroupId ?? null,
     ]
   );
-  return paymentRowToSummary(rows[0] as AppointmentPaymentRow);
+  const summary = paymentRowToSummary(rows[0] as AppointmentPaymentRow);
+  if (args.kind !== 'cash') {
+    return { payment: summary, clientNoShowFlag: null };
+  }
+  const showUp = await recordShowUpForAppointment(args.appointmentId).catch(
+    (err) => {
+      console.warn('[settlement] show-up credit failed', err);
+      return null;
+    }
+  );
+  return {
+    payment: summary,
+    clientNoShowFlag: showUp?.clientNoShowFlag ?? null,
+  };
 }
 
 export async function insertManualSettlements(args: {
@@ -256,8 +274,13 @@ export async function insertManualSettlements(args: {
     calBookingUid: string | null;
     baseAmountCents: number;
   }[];
-}): Promise<TerminalPaymentSummary[]> {
-  if (args.items.length === 0) return [];
+}): Promise<{
+  payments: TerminalPaymentSummary[];
+  clientNoShowFlag: boolean | null;
+}> {
+  if (args.items.length === 0) {
+    return { payments: [], clientNoShowFlag: null };
+  }
   const ids = args.items.map((item) => item.appointmentId);
   const uids = args.items.map((item) => item.calBookingUid ?? '');
   const bases = args.items.map((item) => item.baseAmountCents);
@@ -310,7 +333,63 @@ export async function insertManualSettlements(args: {
       tipAmountCents,
     ]
   );
-  return (rows as AppointmentPaymentRow[]).map(paymentRowToSummary);
+  const summaries = (rows as AppointmentPaymentRow[]).map(paymentRowToSummary);
+  if (args.kind !== 'cash') {
+    return { payments: summaries, clientNoShowFlag: null };
+  }
+  let clientNoShowFlag: boolean | null = null;
+  const seen = new Set<string>();
+  for (const item of args.items) {
+    if (seen.has(item.appointmentId)) continue;
+    seen.add(item.appointmentId);
+    const showUp = await recordShowUpForAppointment(item.appointmentId).catch(
+      (err) => {
+        console.warn('[settlement] show-up credit failed', err);
+        return null;
+      }
+    );
+    const flag = showUp?.clientNoShowFlag;
+    if (flag === false) clientNoShowFlag = false;
+    else if (clientNoShowFlag == null && flag != null) clientNoShowFlag = flag;
+  }
+  return { payments: summaries, clientNoShowFlag };
+}
+
+const CASH_TIP_MAX_CENTS = 1_000_000;
+
+export function parseCashTipCents(
+  value: unknown
+): { ok: true; cents: number } | { ok: false; message: string } {
+  if (value == null || value === '') return { ok: true, cents: 0 };
+  const cents = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(cents) || cents < 0 || cents > CASH_TIP_MAX_CENTS) {
+    return {
+      ok: false,
+      message: 'Enter a tip between $0 and $10,000.',
+    };
+  }
+  return { ok: true, cents };
+}
+
+/** Change the tip on an existing cash payment. Service amount stays put. */
+export async function updateCashTip(
+  appointmentId: string,
+  tipAmountCents: number
+): Promise<TerminalPaymentSummary | null> {
+  const { rows } = await sql.query(
+    `UPDATE appointment_payments
+     SET
+       tip_amount_cents = $2,
+       total_amount_cents = base_amount_cents + $2,
+       updated_at = NOW()
+     WHERE appointment_id = $1
+       AND status = 'succeeded'
+       AND payment_kind = 'cash'
+     RETURNING ${PAYMENT_SELECT}`,
+    [appointmentId, tipAmountCents]
+  );
+  const row = rows[0] as AppointmentPaymentRow | undefined;
+  return row ? paymentRowToSummary(row) : null;
 }
 
 const CASH_TIP_MAX_CENTS = 1_000_000;

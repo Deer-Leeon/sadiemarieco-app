@@ -131,7 +131,9 @@ interface Props {
    * (e.g. clearing the no-show attention flag) so calendar parents can
    * update pill markers immediately.
    */
-  onClientUpdated?: (client: Client) => void;
+  onClientUpdated?: (
+    client: Pick<Client, 'phone' | 'email' | 'no_show_flag'>
+  ) => void;
   /**
    * Fired when cash/comp/card settlement (or undo) succeeds so parents
    * can patch `selectedAppointment` + list/calendar rows without waiting
@@ -292,6 +294,10 @@ export default function AppointmentModal({
     null
   );
   const [calCancelNotice, setCalCancelNotice] = useState<string | null>(null);
+  const [tipEdit, setTipEdit] = useState<{
+    appointmentId: string;
+    tipCents: number;
+  } | null>(null);
   const [settlementConfirm, setSettlementConfirm] = useState<
     'cash' | 'complimentary' | 'undo' | null
   >(null);
@@ -586,7 +592,10 @@ export default function AppointmentModal({
     setSettlementConfirm(kind);
   };
 
-  const submitSettlement = async (additionalAppointmentIds: string[] = []) => {
+  const submitSettlement = async (
+    additionalAppointmentIds: string[] = [],
+    tipAmountCents = 0
+  ) => {
     if (!settlementConfirm || settlementBusy) return;
     const targetId = settlementTargetId || appointment.id;
     setSettlementBusy(true);
@@ -609,6 +618,8 @@ export default function AppointmentModal({
                   additionalAppointmentIds.length > 0
                     ? additionalAppointmentIds
                     : undefined,
+                tip_amount_cents:
+                  settlementConfirm === 'cash' ? tipAmountCents : undefined,
               }),
         }
       );
@@ -617,6 +628,7 @@ export default function AppointmentModal({
         error?: string;
         payment?: TerminalPaymentSummary | null;
         payments?: TerminalPaymentSummary[] | null;
+        client_no_show_flag?: boolean;
       } | null;
       if (!res.ok) {
         setSettlementError(
@@ -637,6 +649,46 @@ export default function AppointmentModal({
         isUndo ? [targetId] : relatedIds,
         isUndo ? undefined : data?.payments
       );
+      if (!isUndo && data?.client_no_show_flag === false) {
+        onClientUpdated?.({
+          phone: appointment.client_phone,
+          email: appointment.client_email,
+          no_show_flag: false,
+        });
+      }
+    } catch (err) {
+      setSettlementError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSettlementBusy(false);
+    }
+  };
+
+  const submitTipEdit = async (tipAmountCents: number) => {
+    if (!tipEdit || settlementBusy) return;
+    setSettlementBusy(true);
+    setSettlementError(null);
+    try {
+      const res = await fetch(
+        `/api/admin/appointments/${tipEdit.appointmentId}/settlement/tip`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tip_amount_cents: tipAmountCents }),
+        }
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+        error?: string;
+        payment?: TerminalPaymentSummary | null;
+      } | null;
+      if (!res.ok || !data?.payment) {
+        setSettlementError(
+          data?.message || data?.error || `HTTP ${res.status}`
+        );
+        return;
+      }
+      applyLivePayment(data.payment, [tipEdit.appointmentId]);
+      setTipEdit(null);
     } catch (err) {
       setSettlementError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -829,6 +881,13 @@ export default function AppointmentModal({
             onPaid={(payment, relatedIds, payments) => {
               applyLivePayment(payment, relatedIds, payments);
             }}
+            onNoShowFlagCleared={() => {
+              onClientUpdated?.({
+                phone: appointment.client_phone,
+                email: appointment.client_email,
+                no_show_flag: false,
+              });
+            }}
           />
         ) : view === 'client' && allowClientProfileLink ? (
           <ClientProfileModal
@@ -903,6 +962,15 @@ export default function AppointmentModal({
                             ? () => openSettlementConfirm('undo', appointment.id)
                             : undefined
                         }
+                        onEditTip={
+                          livePayment?.payment_kind === 'cash'
+                            ? () =>
+                                setTipEdit({
+                                  appointmentId: appointment.id,
+                                  tipCents: livePayment.tip_amount_cents,
+                                })
+                            : undefined
+                        }
                         undoBusy={settlementBusy}
                       />
                     ) : (
@@ -938,6 +1006,17 @@ export default function AppointmentModal({
                                   'complimentary'
                                   ? () =>
                                       openSettlementConfirm('undo', extra.id)
+                                  : undefined
+                              }
+                              onEditTip={
+                                extra.terminal_payment.payment_kind === 'cash'
+                                  ? () =>
+                                      setTipEdit({
+                                        appointmentId: extra.id,
+                                        tipCents:
+                                          extra.terminal_payment
+                                            ?.tip_amount_cents ?? 0,
+                                      })
                                   : undefined
                               }
                               undoBusy={settlementBusy}
@@ -1021,13 +1100,28 @@ export default function AppointmentModal({
                   setSettlementError(null);
                   setSettlementTargetId(null);
                 }}
-                onConfirm={(extraIds) =>
+                onConfirm={(extraIds, tipAmountCents) =>
                   void submitSettlement(
                     settlementConfirm === 'undo'
                       ? []
-                      : [...forcedAdditionalIds, ...extraIds]
+                      : [...forcedAdditionalIds, ...extraIds],
+                    tipAmountCents
                   )
                 }
+              />
+            )}
+
+            {!readOnly && tipEdit && (
+              <CashTipEditDialog
+                initialCents={tipEdit.tipCents}
+                busy={settlementBusy}
+                error={settlementError}
+                onDismiss={() => {
+                  if (settlementBusy) return;
+                  setTipEdit(null);
+                  setSettlementError(null);
+                }}
+                onConfirm={(cents) => void submitTipEdit(cents)}
               />
             )}
 
@@ -1579,11 +1673,13 @@ function PaymentBox({
   payment,
   heading,
   onUndo,
+  onEditTip,
   undoBusy,
 }: {
   payment: TerminalPaymentSummary;
   heading?: string;
   onUndo?: () => void;
+  onEditTip?: () => void;
   undoBusy?: boolean;
 }) {
   const isComp = payment.payment_kind === 'complimentary';
@@ -1631,15 +1727,29 @@ function PaymentBox({
           {isComp ? 'Comp' : formatCentsUsd(payment.total_amount_cents)}
         </p>
       </div>
-      {onUndo && !isOnlinePrepaid ? (
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={undoBusy}
-          className="mt-3 text-xs font-medium uppercase tracking-[0.16em] text-emerald-800/80 transition-colors hover:text-emerald-950 disabled:opacity-50"
-        >
-          {undoBusy ? 'Undoing…' : 'Undo settlement'}
-        </button>
+      {(onUndo && !isOnlinePrepaid) || (isCash && onEditTip) ? (
+        <div className="mt-3 flex items-center gap-4">
+          {isCash && onEditTip ? (
+            <button
+              type="button"
+              onClick={onEditTip}
+              disabled={undoBusy}
+              className="text-xs font-medium uppercase tracking-[0.16em] text-emerald-800/80 transition-colors hover:text-emerald-950 disabled:opacity-50"
+            >
+              Edit tip
+            </button>
+          ) : null}
+          {onUndo && !isOnlinePrepaid ? (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={undoBusy}
+              className="text-xs font-medium uppercase tracking-[0.16em] text-emerald-800/80 transition-colors hover:text-emerald-950 disabled:opacity-50"
+            >
+              {undoBusy ? 'Undoing…' : 'Undo settlement'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -1917,6 +2027,7 @@ function ReadOnlyFooter({ status }: { status: string | null }) {
 interface TerminalApiPayload {
   payment?: TerminalPaymentSummary | null;
   payments?: TerminalPaymentSummary[] | null;
+  client_no_show_flag?: boolean;
   reader?: {
     id?: string;
     label?: string;
@@ -2131,6 +2242,7 @@ function TerminalChargeView({
   onBack,
   onDone,
   onPaid,
+  onNoShowFlagCleared,
 }: {
   appointment: Appointment;
   siblingCandidates?: Appointment[];
@@ -2146,6 +2258,7 @@ function TerminalChargeView({
     relatedIds: string[],
     payments?: TerminalPaymentSummary[] | null
   ) => void;
+  onNoShowFlagCleared?: () => void;
 }) {
   const chargeId = chargeAppointmentId || appointment.id;
   const [payment, setPayment] = useState<TerminalPaymentSummary | null>(
@@ -2174,6 +2287,12 @@ function TerminalChargeView({
     )
   );
   const paidNotified = useRef(false);
+  const flagNotified = useRef(false);
+  const noteClearedFlag = (flag: boolean | undefined) => {
+    if (flag !== false || flagNotified.current) return;
+    flagNotified.current = true;
+    onNoShowFlagCleared?.();
+  };
   const { siblings, selectedExtraIds, toggleExtra } = useSameDayUnsettled(
     appointment,
     siblingCandidates
@@ -2242,6 +2361,7 @@ function TerminalChargeView({
         if (data?.payment) {
           setPayment(data.payment);
           if (data.payments) setGroupedPayments(data.payments);
+          noteClearedFlag(data.client_no_show_flag);
           if (
             data.payment.status === 'failed' ||
             data.payment.status === 'canceled'
@@ -2306,6 +2426,7 @@ function TerminalChargeView({
       if (data?.payment) {
         setPayment(data.payment);
         if (data.payments) setGroupedPayments(data.payments);
+        noteClearedFlag(data.client_no_show_flag);
         const staleRetryRequired =
           kind === 'start' && data.error === 'retry_required';
         if (
@@ -2705,8 +2826,15 @@ function SettlementConfirmDialog({
   busy: boolean;
   error: string | null;
   onDismiss: () => void;
-  onConfirm: (additionalAppointmentIds: string[]) => void;
+  onConfirm: (additionalAppointmentIds: string[], tipAmountCents: number) => void;
 }) {
+  const [leftTip, setLeftTip] = useState(false);
+  const [tipDollars, setTipDollars] = useState('');
+  const tipCents = leftTip ? parseDollarsToCents(tipDollars) : 0;
+  const tipInvalid =
+    kind === 'cash' &&
+    leftTip &&
+    (tipCents == null || tipCents <= 0 || tipCents > 1_000_000);
   const { siblings, selectedExtraIds, toggleExtra } = useSameDayUnsettled(
     appointment,
     siblingCandidates
@@ -2764,6 +2892,53 @@ function SettlementConfirmDialog({
             {title}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-stone-600">{body}</p>
+          {kind === 'cash' ? (
+            <div className="mt-4 rounded-xl border border-stone-200 bg-white px-3 py-3">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={leftTip}
+                  disabled={busy}
+                  onChange={(e) => setLeftTip(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-stone-900"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-stone-900">
+                    They left a tip
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">
+                    Add the amount they gave you. It is saved with this cash payment.
+                  </span>
+                </span>
+              </label>
+              {leftTip ? (
+                <label className="mt-3 block">
+                  <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-stone-500">
+                    Tip amount
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={tipDollars}
+                    onChange={(e) => setTipDollars(e.target.value)}
+                    disabled={busy}
+                    placeholder="10.00"
+                    className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-800 outline-none transition focus:border-stone-400"
+                  />
+                  {tipInvalid ? (
+                    <span className="mt-1.5 block text-xs text-rose-700">
+                      Enter a tip greater than $0, up to $10,000.
+                    </span>
+                  ) : tipCents && tipCents > 0 ? (
+                    <span className="mt-2 block text-sm font-medium text-stone-900">
+                      Tip {formatCentsUsd(tipCents)} · Cash total{' '}
+                      {formatCentsUsd(cashTotal + tipCents)}
+                    </span>
+                  ) : null}
+                </label>
+              ) : null}
+            </div>
+          ) : null}
           {kind !== 'undo' ? (
             <label className="mt-4 block">
               <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-stone-500">
@@ -2819,8 +2994,13 @@ function SettlementConfirmDialog({
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(kind === 'undo' ? [] : selectedExtraIds)}
-            disabled={busy}
+            onClick={() =>
+              onConfirm(
+                kind === 'undo' ? [] : selectedExtraIds,
+                kind === 'cash' && tipCents ? tipCents : 0
+              )
+            }
+            disabled={busy || tipInvalid}
             className="inline-flex items-center gap-1.5 rounded-full bg-stone-900 px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition-colors hover:bg-stone-800 disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -2831,6 +3011,98 @@ function SettlementConfirmDialog({
                 : 'Mark complimentary'}
           </button>
       </div>
+      </div>
+    </div>
+  );
+}
+
+function CashTipEditDialog({
+  initialCents,
+  busy,
+  error,
+  onDismiss,
+  onConfirm,
+}: {
+  initialCents: number;
+  busy: boolean;
+  error: string | null;
+  onDismiss: () => void;
+  onConfirm: (tipAmountCents: number) => void;
+}) {
+  const [tipDollars, setTipDollars] = useState(
+    initialCents > 0 ? formatCentsAsDollarInput(initialCents) : ''
+  );
+  const tipCents = parseDollarsToCents(tipDollars);
+  const tipInvalid =
+    tipDollars.trim().length > 0 &&
+    (tipCents == null || tipCents < 0 || tipCents > 1_000_000);
+
+  return (
+    <div
+      className="absolute inset-0 z-10 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-[2px]"
+      onClick={busy ? undefined : onDismiss}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cash-tip-edit-title"
+    >
+      <div
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200/80 bg-[#FAF9F6] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 pt-6">
+          <h2
+            id="cash-tip-edit-title"
+            className="font-serif text-2xl text-stone-900"
+          >
+            Change the tip?
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-stone-600">
+            The service amount stays the same. Leave this blank, or enter $0, to clear the tip.
+          </p>
+          <label className="mt-4 block">
+            <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-stone-500">
+              Tip amount
+            </span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={tipDollars}
+              onChange={(e) => setTipDollars(e.target.value)}
+              disabled={busy}
+              placeholder="0.00"
+              className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-800 outline-none transition focus:border-stone-400"
+            />
+            {tipInvalid ? (
+              <span className="mt-1.5 block text-xs text-rose-700">
+                Enter a tip from $0 to $10,000.
+              </span>
+            ) : null}
+          </label>
+          {error ? (
+            <p className="mt-3 text-sm text-rose-700" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-6 flex items-center justify-end gap-2 border-t border-stone-200 bg-white px-6 py-4">
+          <button
+            type="button"
+            onClick={onDismiss}
+            disabled={busy}
+            className="rounded-full px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-stone-500 transition-colors hover:bg-stone-100 disabled:opacity-50"
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm(tipCents ?? 0)}
+            disabled={busy || tipInvalid}
+            className="inline-flex items-center gap-1.5 rounded-full bg-stone-900 px-4 py-2 text-xs font-medium uppercase tracking-[0.16em] text-white transition-colors hover:bg-stone-800 disabled:opacity-50"
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            Save tip
+          </button>
+        </div>
       </div>
     </div>
   );

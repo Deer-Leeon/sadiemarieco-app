@@ -7,11 +7,15 @@ export default function AdminSendSmsCheckbox({
   onChange,
   disabled,
   className,
+  label,
+  hint,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
   className?: string;
+  label?: string;
+  hint?: string;
 }) {
   return (
     <label
@@ -37,10 +41,10 @@ export default function AdminSendSmsCheckbox({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-stone-900">
-          Text the client
+          {label ?? 'Text the client'}
         </span>
         <span className="mt-0.5 block text-xs leading-relaxed text-stone-500">
-          Uncheck to cancel/move this booking without a studio text.
+          {hint ?? 'Uncheck to cancel/move this booking without a studio text.'}
         </span>
       </span>
     </label>

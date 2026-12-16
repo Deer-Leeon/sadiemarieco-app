@@ -136,11 +136,21 @@ export async function POST(
     );
     if (intent.status === 'succeeded' || intent.status === 'canceled') {
       const synced = await syncTerminalPaymentFromStripe(intent);
-      return NextResponse.json({ payment: synced ?? payment });
+      return NextResponse.json({
+        payment: synced.payment ?? payment,
+        ...(typeof synced.clientNoShowFlag === 'boolean'
+          ? { client_no_show_flag: synced.clientNoShowFlag }
+          : {}),
+      });
     }
     if (intent.status === 'processing') {
       const synced = await syncTerminalPaymentFromStripe(intent);
-      return NextResponse.json({ payment: synced ?? payment });
+      return NextResponse.json({
+        payment: synced.payment ?? payment,
+        ...(typeof synced.clientNoShowFlag === 'boolean'
+          ? { client_no_show_flag: synced.clientNoShowFlag }
+          : {}),
+      });
     }
 
     let retryReaderId = payment.reader_id;
@@ -182,6 +192,9 @@ export async function POST(
           status: processed.reader.status,
           action_status: processed.reader.action?.status ?? null,
         },
+        ...(typeof processed.clientNoShowFlag === 'boolean'
+          ? { client_no_show_flag: processed.clientNoShowFlag }
+          : {}),
       });
     } catch (err) {
       const detail = terminalErrorDetails(err);
@@ -205,6 +218,9 @@ export async function POST(
                   action_status: reconciled.reader.action?.status ?? null,
                 }
               : null,
+            ...(typeof reconciled.clientNoShowFlag === 'boolean'
+              ? { client_no_show_flag: reconciled.clientNoShowFlag }
+              : {}),
           });
         }
       } catch {

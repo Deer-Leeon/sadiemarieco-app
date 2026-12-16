@@ -71,7 +71,8 @@ export function reviewFlagsFromRow(row: {
  * Apply profile review-request / Google-star updates.
  * Setting any star count (1–5) records a review and clears the
  * ask-after-visit box. Clearing stars does not turn the ask box back on.
- * Turning the ask box on queues a QStash job for an upcoming confirmed visit.
+ * Turning the ask box on clears a REVIEWED opt-out and queues a QStash
+ * job for an upcoming confirmed visit.
  */
 export async function patchClientReviewFlags(
   clientId: string,
@@ -126,7 +127,10 @@ export async function patchClientReviewFlags(
   if (setPending === true && typeof nextStars !== 'number') {
     const { rows } = await sql`
       UPDATE clients
-      SET review_request_pending = TRUE
+      SET
+        review_request_pending = TRUE,
+        review_ask_opted_out = FALSE,
+        review_ask_opted_out_at = NULL
       WHERE id = ${clientId}::uuid
       RETURNING id
     `;

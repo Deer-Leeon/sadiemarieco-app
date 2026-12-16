@@ -2,10 +2,9 @@
  * POST /api/qstash/review-request
  *
  * Delayed post-visit SMS (~30 minutes after a confirmed visit ends).
- * Thank-you always (if opted in); Google review ask only when
- * “Ask after next visit” is on at send time.
- * Scheduled from notifyBookingConfirmed / reschedule / ensure-reminders /
- * admin profile PATCH when “Ask after next visit” is turned back on.
+ * Review ask first when “Ask after every visit” is on, then the book-next
+ * text. Scheduled from notifyBookingConfirmed / reschedule / ensure-reminders /
+ * admin profile PATCH when “Ask after every visit” is turned back on.
  *
  * Always 200 on logical skips so QStash does not retry. Requires sms_opt_in.
  */

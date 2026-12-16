@@ -21,6 +21,10 @@ import {
 import { bookingEndFromDurationMins } from '@/lib/booking-duration';
 import { parseSendSmsFromBody } from '@/lib/admin-send-sms-flag';
 import {
+  chargeAdminLateReschedule,
+  parseChargeLateFee,
+} from '@/lib/late-reschedule-fee';
+import {
   consumeAdminRescheduleIntent,
   markAdminRescheduleIntent,
 } from '@/lib/admin-reschedule-intent';
@@ -244,6 +248,7 @@ export async function POST(
 
   const body = raw as Body;
   const sendSms = parseSendSmsFromBody(body);
+  const chargeLateFee = parseChargeLateFee(body);
   const startRaw = typeof body.start === 'string' ? body.start.trim() : '';
   const eventTypeId =
     typeof body.eventTypeId === 'number'
@@ -506,6 +511,22 @@ export async function POST(
       row.cal_event_id || created.uid
     );
 
+    let lateFee: unknown = null;
+    if (chargeLateFee) {
+      try {
+        lateFee = await chargeAdminLateReschedule([String(row.id)]);
+      } catch (feeErr) {
+        console.warn(
+          '[api/admin/appointments/admin-reschedule] late fee failed (non-blocking)',
+          { error: errorMessage(feeErr) }
+        );
+        lateFee = {
+          ok: false,
+          error: errorMessage(feeErr),
+        };
+      }
+    }
+
     const bookingTimeIso = serialiseDate(row.booking_time);
     let rescheduleSms: Record<string, unknown> | null = null;
     try {
@@ -544,6 +565,7 @@ export async function POST(
       },
       reminderEmails,
       rescheduleSms,
+      lateFee,
       cal_cancel_error: calCancelError,
     });
   } catch (err) {

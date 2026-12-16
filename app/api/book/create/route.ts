@@ -69,6 +69,7 @@ interface CreateBody {
   phone?: unknown;
   email?: unknown;
   smsOptIn?: unknown;
+  termsAccepted?: unknown;
   source?: unknown;
   attemptId?: unknown;
   extras?: unknown;
@@ -347,6 +348,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       {
         error: 'contact_required',
         message: CONTACT_CHANNEL_REQUIRED_MESSAGE,
+      },
+      { status: 400 }
+    );
+  }
+
+  if (body.termsAccepted !== true) {
+    return NextResponse.json(
+      {
+        error: 'terms_required',
+        message:
+          'Please agree to the Terms & Conditions and Privacy Policy to continue.',
       },
       { status: 400 }
     );

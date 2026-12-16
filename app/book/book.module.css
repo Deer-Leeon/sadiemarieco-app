@@ -544,9 +544,54 @@
   color: #1a1a24;
 }
 
+.choiceBox {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #c8cdd6;
+  border-radius: 0;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #1a1a24;
+  white-space: pre-line;
+}
+
+.choiceBox input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  flex: 0 0 18px;
+  accent-color: #0d1b2a;
+}
+
+.choiceBox label,
+.choiceBox span {
+  min-width: 0;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.choiceBox abbr {
+  margin-left: 3px;
+  text-decoration: none;
+}
+
+.choiceBox a {
+  color: #1a1a24;
+  font-weight: 500;
+  text-underline-offset: 2px;
+  white-space: normal;
+}
+
 .smsLabel {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
   font-size: 13px;
   line-height: 1.45;
@@ -555,8 +600,11 @@
 }
 
 .smsLabel input {
-  margin-top: 3px;
-  flex-shrink: 0;
+  margin-top: 2px;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  accent-color: #0d1b2a;
 }
 
 .textLink {

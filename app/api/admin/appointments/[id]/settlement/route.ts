@@ -199,20 +199,21 @@ export async function POST(
       })),
     ];
 
-    const payments =
+    const settled =
       items.length === 1
-        ? [
-            await insertManualSettlement({
-              appointmentId: items[0].appointmentId,
-              calBookingUid: items[0].calBookingUid,
-              kind: method,
-              baseAmountCents: items[0].baseAmountCents,
-              note,
-              settledByEmail,
-              paymentGroupId: groupId,
-              tipAmountCents,
-            }),
-          ]
+        ? await insertManualSettlement({
+            appointmentId: items[0].appointmentId,
+            calBookingUid: items[0].calBookingUid,
+            kind: method,
+            baseAmountCents: items[0].baseAmountCents,
+            note,
+            settledByEmail,
+            paymentGroupId: groupId,
+            tipAmountCents,
+          }).then((result) => ({
+            payments: [result.payment],
+            clientNoShowFlag: result.clientNoShowFlag,
+          }))
         : await insertManualSettlements({
             kind: method,
             note,
@@ -224,13 +225,16 @@ export async function POST(
           });
 
     const primaryPayment =
-      payments.find((row) => row.appointment_id === appointment.id) ??
-      payments[0] ??
+      settled.payments.find((row) => row.appointment_id === appointment.id) ??
+      settled.payments[0] ??
       null;
 
     return NextResponse.json({
       payment: primaryPayment,
-      payments,
+      payments: settled.payments,
+      ...(method === 'cash' && settled.clientNoShowFlag != null
+        ? { client_no_show_flag: settled.clientNoShowFlag }
+        : {}),
     });
   } catch (err) {
     if (isSettlementUniqueConflict(err)) {

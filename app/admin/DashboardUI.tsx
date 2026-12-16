@@ -253,7 +253,9 @@ export default function DashboardUI({
   }
 
   /** Clear (or re-set) calendar pill flags as soon as the CRM client changes. */
-  function handleClientNoShowFlagChanged(client: Client) {
+  function handleClientNoShowFlagChanged(
+    client: Pick<Client, 'phone' | 'email' | 'no_show_flag'>
+  ) {
     const flag = Boolean(client.no_show_flag);
     setAppointments((prev) => withClientNoShowFlag(prev, client, flag));
     setSelectedAppointment((prev) =>
@@ -702,16 +704,24 @@ function weekMoneyCaption(
   return past ? amount : `${amount} projected`;
 }
 
+function recordedTipCents(appointment: Appointment): number {
+  const payment = appointment.terminal_payment;
+  if (payment?.status !== 'succeeded') return 0;
+  const tip = Number(payment.tip_amount_cents);
+  return Number.isFinite(tip) && tip > 0 ? Math.round(tip) : 0;
+}
+
 function projectedCentsForWeek(appointments: Appointment[]): number {
   let cents = 0;
-  const addPrice = (appointment: Appointment) => {
+  const addVisit = (appointment: Appointment) => {
     const price = Number(appointment.service_price);
     if (Number.isFinite(price) && price > 0) cents += Math.round(price * 100);
+    cents += recordedTipCents(appointment);
   };
   for (const appointment of appointments) {
     if ((appointment.status || '').toLowerCase() === 'no-show') continue;
-    addPrice(appointment);
-    for (const extra of appointment.extras ?? []) addPrice(extra);
+    addVisit(appointment);
+    for (const extra of appointment.extras ?? []) addVisit(extra);
   }
   return cents;
 }

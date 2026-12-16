@@ -56,6 +56,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         ? new Date(holdDeadlineMs(createdAt)).toISOString()
         : null;
 
+    const visitCents = await visitQuotedCentsByCalUid(uid);
     return NextResponse.json({
       createdAt,
       status: row.status,

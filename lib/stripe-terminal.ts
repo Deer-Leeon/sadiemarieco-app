@@ -12,6 +12,7 @@ import {
   isSettlementUniqueConflict,
   paymentRowToSummary,
 } from '@/lib/appointment-settlement';
+import { recordShowUpForAppointment } from '@/lib/client-no-show';
 import { splitChargeAcrossQuoted } from '@/lib/same-day-unsettled';
 import { stripe } from '@/lib/stripe';
 import {
@@ -574,7 +575,10 @@ async function fanOutGroupedTerminalSettlements(
 export async function syncTerminalPaymentFromStripe(
   intent: Stripe.PaymentIntent,
   readerAction?: Stripe.Terminal.Reader['action']
-): Promise<TerminalPaymentSummary | null> {
+): Promise<{
+  payment: TerminalPaymentSummary | null;
+  clientNoShowFlag: boolean | null;
+}> {
   const state = paymentStateFromStripe(intent, readerAction);
   const tipAmount = Math.max(0, intent.amount_details?.tip?.amount || 0);
   const paidAt =
@@ -677,7 +681,18 @@ export async function syncTerminalPaymentFromStripe(
       `;
 
   const row = rows[0] as PaymentRow | undefined;
-  if (!row) return null;
+  if (!row) return { payment: null, clientNoShowFlag: null };
+
+  let clientNoShowFlag: boolean | null = null;
+  if (state.status === 'succeeded' && row.stripe_reader_id) {
+    const showUp = await recordShowUpForAppointment(row.appointment_id).catch(
+      (err) => {
+        console.warn('[terminal] show-up credit failed', err);
+        return null;
+      }
+    );
+    clientNoShowFlag = showUp?.clientNoShowFlag ?? null;
+  }
 
   if (state.status === 'succeeded' || row.status === 'succeeded') {
     try {
@@ -686,10 +701,10 @@ export async function syncTerminalPaymentFromStripe(
       console.error('[terminal] grouped settlement fan-out failed', err);
     }
     const latest = await getLatestTerminalPayment(row.appointment_id);
-    if (latest) return latest;
+    if (latest) return { payment: latest, clientNoShowFlag };
   }
 
-  return paymentRowToSummary(row);
+  return { payment: paymentRowToSummary(row), clientNoShowFlag };
 }
 
 export async function markTerminalPaymentFailure(
@@ -794,6 +809,7 @@ export async function processTerminalPayment(args: {
 }): Promise<{
   reader: Stripe.Terminal.Reader;
   payment: TerminalPaymentSummary | null;
+  clientNoShowFlag: boolean | null;
 }> {
   await clearStaleReaderAction(args.stripe, args.readerId, {
     paymentIntentId: args.paymentIntentId,
@@ -811,12 +827,15 @@ export async function processTerminalPayment(args: {
     }
   );
   let payment = await getTerminalPaymentByIntent(args.paymentIntentId);
+  let clientNoShowFlag: boolean | null = null;
   try {
     const intent = await args.stripe.paymentIntents.retrieve(
       args.paymentIntentId,
       { expand: ['latest_charge'] }
     );
-    payment = await syncTerminalPaymentFromStripe(intent, reader.action);
+    const synced = await syncTerminalPaymentFromStripe(intent, reader.action);
+    payment = synced.payment;
+    clientNoShowFlag = synced.clientNoShowFlag;
   } catch (err) {
     // The reader accepted the action, so keep the DB row active and let the
     // status poll/webhook reconcile it. Never release the reader lock merely
@@ -829,6 +848,7 @@ export async function processTerminalPayment(args: {
   return {
     reader,
     payment,
+    clientNoShowFlag,
   };
 }
 
@@ -839,6 +859,7 @@ export async function reconcileTerminalPayment(args: {
 }): Promise<{
   payment: TerminalPaymentSummary | null;
   reader: Stripe.Terminal.Reader | null;
+  clientNoShowFlag: boolean | null;
 }> {
   const [intent, readerResult] = await Promise.all([
     args.stripe.paymentIntents.retrieve(args.paymentIntentId, {
@@ -854,9 +875,11 @@ export async function reconcileTerminalPayment(args: {
     typeof actionIntent === 'string' ? actionIntent : actionIntent?.id;
   const action =
     actionIntentId === args.paymentIntentId ? reader?.action : null;
+  const synced = await syncTerminalPaymentFromStripe(intent, action);
   return {
-    payment: await syncTerminalPaymentFromStripe(intent, action),
+    payment: synced.payment,
     reader,
+    clientNoShowFlag: synced.clientNoShowFlag,
   };
 }
 

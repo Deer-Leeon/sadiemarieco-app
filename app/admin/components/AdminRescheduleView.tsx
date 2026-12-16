@@ -18,6 +18,13 @@ import {
 
 type Step = 'service' | 'schedule';
 
+type LateFeeQuote = {
+  applies: boolean;
+  outcome: 'none' | 'charge' | 'free_pass' | 'no_card';
+  message: string;
+  switchLabel: string | null;
+};
+
 const BTN_SECONDARY =
   'rounded-full border border-stone-200 bg-white px-4 py-2.5 text-xs font-medium uppercase tracking-[0.16em] text-stone-600 transition-colors hover:bg-stone-50 disabled:opacity-50';
 
@@ -77,11 +84,33 @@ export default function AdminRescheduleView({
   );
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [sendSms, setSendSms] = useState(true);
+  const [lateFee, setLateFee] = useState<LateFeeQuote | null>(null);
+  const [chargeLateFee, setChargeLateFee] = useState(true);
   const [bootstrapping, setBootstrapping] = useState(
     initialServices.length === 0
   );
   const [completing, setCompleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (step !== 'schedule') return;
+    let cancelled = false;
+    void fetch(
+      `/api/admin/appointments/${appointment.id}/late-reschedule-quote`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: LateFeeQuote | null) => {
+        if (cancelled || !payload) return;
+        setLateFee(payload);
+        setChargeLateFee(payload.outcome === 'charge' || payload.outcome === 'free_pass');
+      })
+      .catch(() => {
+        if (!cancelled) setLateFee(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [appointment.id, step]);
 
   useEffect(() => {
     if (initialServices.length > 0) return;
@@ -169,6 +198,10 @@ export default function AdminRescheduleView({
             start,
             eventTypeId: selectedService.eventTypeId,
             send_sms: sendSms,
+            charge_late_fee:
+              lateFee?.outcome === 'charge' || lateFee?.outcome === 'free_pass'
+                ? chargeLateFee
+                : false,
           }),
         }
       );
@@ -306,6 +339,24 @@ export default function AdminRescheduleView({
       </div>
 
       <div className="shrink-0 border-t border-stone-200 bg-white/70 px-4 py-3 sm:px-5">
+        {step === 'schedule' && !bootstrapping && lateFee?.applies ? (
+          <div className="mb-3 space-y-2">
+            <p className="text-sm leading-relaxed text-stone-700">{lateFee.message}</p>
+            {lateFee.switchLabel ? (
+              <AdminSendSmsCheckbox
+                checked={chargeLateFee}
+                onChange={setChargeLateFee}
+                disabled={completing}
+                label={lateFee.switchLabel}
+                hint={
+                  lateFee.outcome === 'free_pass'
+                    ? 'Turn off to leave the pass unused and charge nothing.'
+                    : 'Turn off to move this appointment without the fee.'
+                }
+              />
+            ) : null}
+          </div>
+        ) : null}
         {step === 'schedule' && !bootstrapping ? (
           <AdminSendSmsCheckbox
             className="mb-3"
