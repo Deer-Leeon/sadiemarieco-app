@@ -191,13 +191,16 @@ Sadie Marie: Your [service] on [date] at [time] was canceled or rescheduled. A l
 Review ask first, while **Ask after every visit** is on. A reply of REVIEWED to the studio number stops later review asks. STOP and HELP stay with Twilio and do not count as REVIEWED.
 
 ```text
-Sadie Marie: Hi [firstName]! If you have a moment, a Google review would mean the world: [reviewUrl]. Reply REVIEWED after you've left one and I won't ask again. Msg & data rates may apply. Reply STOP to opt out, HELP for help.
+Sadie Marie: Hi [firstName]! If you have a moment, a Google review would mean a lot. You can leave one here: [reviewUrl].
+Reply REVIEWED and I won't send this link again.
+Msg & data rates may apply. Reply STOP to opt out, HELP for help.
 ```
 
 About 15 seconds later, the book-next text. This one still goes after they reply REVIEWED:
 
 ```text
-Sadie Marie: Hi [firstName]! Thank you for visiting Sadie Marie, I loved having you in! Book your next visit anytime: [siteUrl]. Msg & data rates may apply. Reply STOP to opt out, HELP for help.
+Sadie Marie: Hi [firstName]! Thank you for visiting Sadie Marie, I loved having you in! Book your next visit anytime: [siteUrl].
+Msg & data rates may apply. Reply STOP to opt out, HELP for help.
 ```
 
 **Inbound webhook:** On the live Messaging Service (Integration → Incoming Messages) and on the sending phone number, set “A message comes in” to POST `https://www.sadiemarie.co/api/twilio/inbound`. Point it at production, not staging. Deploy the route before saving the webhook.

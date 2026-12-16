@@ -59,7 +59,7 @@ function ScenarioCard({
     // literal until save refreshes the sample-filled preview from the API.
     // Prefer API preview when not dirty.
     if (!dirty) return card.preview;
-    return `${prefix}${body.trim()} ${footer}`.replace(/[ \t]{2,}/g, ' ').trim();
+    return `${prefix}${body.trim()}\n${footer}`.replace(/[ \t]{2,}/g, ' ').trim();
   }, [dirty, body, prefix, footer, card.preview]);
 
   const save = async () => {
@@ -231,7 +231,7 @@ function ScenarioCard({
             <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-stone-400">
               Preview
             </p>
-            <div className="mt-2 rounded-md border border-dashed border-stone-300 bg-[#FAF9F6] px-3 py-2.5 text-sm leading-relaxed text-stone-800">
+            <div className="mt-2 whitespace-pre-wrap rounded-md border border-dashed border-stone-300 bg-[#FAF9F6] px-3 py-2.5 text-sm leading-relaxed text-stone-800">
               {livePreview}
             </div>
           </div>
