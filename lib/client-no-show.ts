@@ -265,7 +265,7 @@ export async function creditOnlineShowUpIfVisitFinished(
   const { rows: paid } = await sql`
     SELECT 1
     FROM appointment_payments
-    WHERE appointment_id = ${appointment.id}::uuid
+    WHERE appointment_id = ${appointment.id}
       AND status = 'succeeded'
       AND payment_kind = 'service_payment'
       AND stripe_reader_id IS NULL

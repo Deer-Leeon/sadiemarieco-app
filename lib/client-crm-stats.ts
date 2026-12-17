@@ -322,7 +322,7 @@ export async function fetchClientCrmStats(
       LEFT JOIN LATERAL (
         SELECT COALESCE(SUM(p.tip_amount_cents), 0)::numeric / 100.0 AS tip_dollars
         FROM appointment_payments p
-        WHERE p.appointment_id = a.id
+        WHERE p.appointment_id = a.id::text
           AND p.status = 'succeeded'
       ) pay_tip ON TRUE
       WHERE
